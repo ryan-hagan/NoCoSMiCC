@@ -105,7 +105,7 @@ The maximum z-score for each rCAR is computed across all samples of each assay t
 bash Scripts/cCRE_pipeline/Single_cell/4_determine_maxZ.sh
 ```
 
-### Step 5: Classify and resize cCREs
+### Step 5: Classify cCREs
 Elements are classified using a z-score threshold of 1.28 for each assay and their distance to gene transcription start sites (TSSs; GENCODE v47):
 
 | Class | Definition |
@@ -116,8 +116,6 @@ Elements are classified using a z-score threshold of 1.28 for each assay and the
 | CA-H3K4me3 | H3K4me3 z > 1.28, > 200 bp from a TSS |
 | CA-CTCF | CTCF z > 1.28, without high H3K4me3 or H3K27ac |
 | CA (chromatin accessible only) | Accessibility z > 1.28, without high histone or CTCF signal |
-
-Each element is then centred on its peak summit and resized to a fixed 501 bp window.
 
 ```bash
 bash Scripts/cCRE_pipeline/Single_cell/5_classify_cCREs.sh
