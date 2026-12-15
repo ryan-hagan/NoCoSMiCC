@@ -36,6 +36,18 @@ If you use NoCoSMiCC or CERA in your research, please cite:
 
 > Hagan R, Furney SJ. A colon epithelial regulatory atlas reveals candidate non-coding somatic drivers across 5224 colorectal cancer genomes. *bioRxiv* (2026). doi:[10.64898/2026.12.01.770521](https://www.biorxiv.org/content/10.64898/2026.12.01.770521v2)
 
+## 📁 Repository structure
+
+```
+Files/                          Sample identifiers and supporting files
+Scripts/
+├── cCRE_pipeline/
+│   ├── Single_cell/            Colon epithelial cCRE pipeline (scATAC-seq anchored)
+│   └── Bulk/                   Bulk-derived colon cCREs (DNase/ATAC), used for comparison
+├── CRC_subtype_classification/ MSS/MSI/POL classification and KRAS/BRAF annotation
+└── DriverPower/                Background mutation rate models and driver inference
+```
+
 ## Data access
 
 **Genome build:** hg38
@@ -54,75 +66,46 @@ Fragment files for the scATAC-seq data are available from ENCODE and HuBMAP. The
 
 Somatic mutation data were obtained from Genomics England, Hartwig Medical Foundation, ICGC, Mutographs and Nunes *et al.* under the access procedures for each cohort; see the Data Availability section of the preprint.
 
-## Running the cCRE generation pipeline
+## Running the colon epithelial cCRE pipeline
 
-### Step 1: Generate consensus peaks from scATAC-seq data
-Fragment files are processed in ArchR (cells with TSS enrichment < 5 and doublets removed), epithelial cells are integrated across ENCODE and HuBMAP with Harmony, and pseudo-bulk peaks are called per epithelial cell type with MACS2 to create a consensus peak set.
+All scripts are in [`Scripts/cCRE_pipeline/Single_cell/`](Scripts/cCRE_pipeline/Single_cell/).
 
-```bash
-Rscript Scripts/0_ArchR_Analysis.R
-```
-
-### Step 2: Process single-cell chromatin accessibility peaks
-Peaks from the ArchR analysis are filtered and saved as chromatin accessible
-regions (CARs) for each sample.
+### Step 0: Generate consensus epithelial peaks from scATAC-seq data
+Fragment files are processed in ArchR (cells with TSS enrichment < 5 and doublets removed), epithelial cells are integrated across ENCODE and HuBMAP with Harmony, and pseudo-bulk peaks are called per epithelial cell type with MACS2 to create a consensus peak set. Sample-level bigWig files are also generated.
 
 ```bash
-./2_Process-sc-CARs.sh
+Rscript Scripts/cCRE_pipeline/Single_cell/0_ArchR_Analysis.R
 ```
 
-### Step 3: Download and process bulk chromatin accessibility peaks
-Bulk DNase and ATAC peaks are downloaded from ENCODE, filtered, and saved as CARs
-for each sample.
+### Step 1: Process single-cell chromatin accessible regions (CARs)
+Consensus epithelial peaks are filtered and saved as chromatin accessible regions (CARs), and average scATAC signal over each region is computed across samples with `bigWigAverageOverBed`.
 
 ```bash
-./3_Obtain-Bulk-Peaks.sh
+bash Scripts/cCRE_pipeline/Single_cell/1_process_sc_CARs.sh
 ```
 
-### Step 4: Process CARs
-The bigWig signal file for each bulk sample is downloaded from ENCODE and used to
-generate an "output.signal" file via `bigWigAverageOverBed` on the CARs. Processed
-CARs are saved to a separate directory.
+### Step 2: Create representative CARs (rCARs)
+Regions with average signal below the 10th percentile are removed, along with peaks on excluded chromosomes (chrM). The remaining regions are sorted and assigned unique identifiers.
 
 ```bash
-./4_Process-Bulk-CARs.sh
+bash Scripts/cCRE_pipeline/Single_cell/2_create_rCARs.sh
 ```
 
-### Step 5: Create representative CARs (rCARs)
-The 10th percentile of average signal over each region is computed separately for
-DNase, ATAC, and scATAC CARs. Each assay is processed individually:
-1. Combined into one file
-2. Filtered to remove regions with average signal below the 10th percentile, and peaks on excluded chromosomes (chrM)
-3. Sorted, with the best peak selected per region using `pick.best.peak.py`
-   (maximum signal across all samples)
-
-DNase, ATAC, and scATAC peaks are then merged, and a unique identifier is assigned
-to each region.
+### Step 3: Calculate signal z-scores
+Average signal over rCARs is retrieved for scATAC-seq and colon H3K4me3 (×9), H3K27ac (×9) and CTCF (×12) ChIP-seq from ENCODE, and z-score normalised within each sample.
 
 ```bash
-./5_Create-rCARs.sh
+bash Scripts/cCRE_pipeline/Single_cell/3_calculate_signal_zscores.sh
 ```
 
-### Step 6: Retrieve signals
-Average signal over CARs is retrieved for each individual assay:
+### Step 4: Determine maximum z-scores
+The maximum z-score for each rCAR is computed across all samples of each assay type.
 
 ```bash
-./6_Retrieve-Dnase-Signal.sh
-./6_Retrieve-ATAC-Signal.sh
-./6_Retrieve-scATAC-Signal.sh
-./6_Retrieve-H3K27ac-Signal.sh
-./6_Retrieve-H3K4me3-Signal.sh
-./6_Retrieve-CTCF-Signal.sh
+bash Scripts/cCRE_pipeline/Single_cell/4_determine_maxZ.sh
 ```
 
-### Step 7: Determine maximum z-scores
-Signals are z-score normalised and the maximum z-score is computed for each CAR across all samples of each assay type.
-
-```bash
-./7_Determine-Max-Zscores.sh
-```
-
-### Step 8: Classify and resize cCREs
+### Step 5: Classify and resize cCREs
 Elements are classified using a z-score threshold of 1.28 for each assay and their distance to gene transcription start sites (TSSs; GENCODE v47):
 
 | Class | Definition |
@@ -137,7 +120,7 @@ Elements are classified using a z-score threshold of 1.28 for each assay and the
 Each element is then centred on its peak summit and resized to a fixed 501 bp window.
 
 ```bash
-./8_Classify-cCREs.sh
+bash Scripts/cCRE_pipeline/Single_cell/5_classify_cCREs.sh
 ```
 
 ![cCRE_example](https://github.com/user-attachments/assets/706e6311-5911-46e1-9806-06c08f92b7e6)
@@ -154,13 +137,15 @@ The final cCRE map (`cCRE_resource_master_table.tsv`) contains 80,294 candidate 
 | `synteny_status` | Syntenic / Not Syntenic (human, mouse, dog; see Synteny) |
 | `zoonomia_group` | Conservation group G1–G3, or NA (see Evolutionary sequence conservation) |
 
+### Bulk-derived cCREs (comparison)
+
+For comparison with the single-cell map, the same pipeline was run using bulk colon chromatin accessibility data from ENCODE (DNase ×6, ATAC ×9), generating 120,021 bulk-derived cCREs. Scripts are in [`Scripts/cCRE_pipeline/Bulk/`](Scripts/cCRE_pipeline/Bulk/).
+
 ## Additional analyses
 
 ### Synteny
 
 Syntenic regions between the human (hg38), mouse (mm39) and dog (canFam6) genomes were identified with the [GENESPACE](https://github.com/jtlovell/GENESPACE) R package (v1.3.1) using default parameters. Syntenic block coordinates were extracted from the GENESPACE output, and blocks conserved in both the human–mouse and human–dog comparisons were identified with `subsetByOverlaps` (GenomicRanges). cCREs overlapping these shared blocks were classified as syntenic (304 blocks spanning 2,729.8 Mb and containing 76,882 cCREs).
-
-Scripts are provided in [`Scripts/`](Scripts/).
 
 ### Evolutionary sequence conservation
 
@@ -178,4 +163,6 @@ Scripts are provided in [`Scripts/`](Scripts/).
 
 cCREs meeting none of these criteria are labelled NA.
 
-Scripts are provided in [`Scripts/`](Scripts/).
+### GO enrichment
+
+GO enrichment of cCREs by conservation group was performed with rGREAT (v2.14.0) using all cCREs as the background ([`Scripts/cCRE_pipeline/rGREAT_Analysis.R`](Scripts/cCRE_pipeline/rGREAT_Analysis.R)).
